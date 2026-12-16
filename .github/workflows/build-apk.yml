@@ -1,0 +1,719 @@
+name: Build APK
+
+# Paste this whole file into your repository as .github/workflows/build-apk.yml.
+# It writes the app's source files, builds the APK and publishes it under Releases.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - name: Write the app source files
+        run: |
+          set -e
+          mkdir -p "$(dirname 'settings.gradle')"
+          cat > 'settings.gradle' <<'END_FILE_0'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "PourChecklist"
+          include ':app'
+          END_FILE_0
+          mkdir -p "$(dirname 'build.gradle')"
+          cat > 'build.gradle' <<'END_FILE_1'
+          plugins {
+              id 'com.android.application' version '8.9.1' apply false
+          }
+          END_FILE_1
+          mkdir -p "$(dirname 'gradle.properties')"
+          cat > 'gradle.properties' <<'END_FILE_2'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          END_FILE_2
+          mkdir -p "$(dirname 'app/build.gradle')"
+          cat > 'app/build.gradle' <<'END_FILE_3'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.example.pourchecklist'
+              compileSdk 36
+
+              defaultConfig {
+                  // Change this to your own unique id before publishing, for example com.yourcompany.pourchecklist
+                  applicationId 'com.example.pourchecklist'
+                  minSdk 26
+                  targetSdk 36
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core:1.15.0'
+              implementation 'androidx.webkit:webkit:1.12.1'
+          }
+          END_FILE_3
+          mkdir -p "$(dirname 'app/src/main/AndroidManifest.xml')"
+          cat > 'app/src/main/AndroidManifest.xml' <<'END_FILE_4'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <!-- No permissions: the app is fully offline and never touches the network. -->
+
+              <application
+                  android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.PourChecklist">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          END_FILE_4
+          mkdir -p "$(dirname 'app/src/main/java/com/example/pourchecklist/MainActivity.java')"
+          cat > 'app/src/main/java/com/example/pourchecklist/MainActivity.java' <<'END_FILE_5'
+          package com.example.pourchecklist;
+
+          import android.app.Activity;
+          import android.content.res.Configuration;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.ViewGroup;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
+
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import androidx.webkit.WebViewAssetLoader;
+
+          /**
+           * Shows the bundled checklist page (assets/index.html) full screen.
+           * Ticks are kept in the WebView's localStorage, so they stay on this phone.
+           */
+          public class MainActivity extends Activity {
+
+              private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
+
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+
+                  FrameLayout root = new FrameLayout(this);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.TRANSPARENT);
+                  root.addView(web, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                  setContentView(root);
+
+                  // Draw edge to edge, then pad the page clear of the status bar, navigation bar and keyboard.
+                  WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+                  ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+                      Insets bars = insets.getInsets(
+                              WindowInsetsCompat.Type.systemBars()
+                                      | WindowInsetsCompat.Type.displayCutout()
+                                      | WindowInsetsCompat.Type.ime());
+                      view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                      return WindowInsetsCompat.CONSUMED;
+                  });
+
+                  boolean night = (getResources().getConfiguration().uiMode
+                          & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+                  WindowInsetsControllerCompat controller =
+                          WindowCompat.getInsetsController(getWindow(), root);
+                  controller.setAppearanceLightStatusBars(!night);
+                  controller.setAppearanceLightNavigationBars(!night);
+
+                  WebSettings settings = web.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(false);
+                  settings.setAllowContentAccess(false);
+                  settings.setSupportZoom(false);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          return loader.shouldInterceptRequest(request.getUrl());
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          // The app never leaves its own page.
+                          return true;
+                      }
+                  });
+
+                  web.loadUrl(HOME);
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  web.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (web != null) {
+                      ((ViewGroup) web.getParent()).removeView(web);
+                      web.destroy();
+                  }
+                  super.onDestroy();
+              }
+          }
+          END_FILE_5
+          mkdir -p "$(dirname 'app/src/main/res/values/strings.xml')"
+          cat > 'app/src/main/res/values/strings.xml' <<'END_FILE_6'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Pour checklist</string>
+          </resources>
+          END_FILE_6
+          mkdir -p "$(dirname 'app/src/main/res/values/colors.xml')"
+          cat > 'app/src/main/res/values/colors.xml' <<'END_FILE_7'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="page_bg">#E7EAE7</color>
+              <color name="ic_background">#1B2225</color>
+          </resources>
+          END_FILE_7
+          mkdir -p "$(dirname 'app/src/main/res/values-night/colors.xml')"
+          cat > 'app/src/main/res/values-night/colors.xml' <<'END_FILE_8'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="page_bg">#121719</color>
+          </resources>
+          END_FILE_8
+          mkdir -p "$(dirname 'app/src/main/res/values/themes.xml')"
+          cat > 'app/src/main/res/values/themes.xml' <<'END_FILE_9'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.PourChecklist" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">@color/page_bg</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+              </style>
+          </resources>
+          END_FILE_9
+          mkdir -p "$(dirname 'app/src/main/res/values-night/themes.xml')"
+          cat > 'app/src/main/res/values-night/themes.xml' <<'END_FILE_10'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.PourChecklist" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/page_bg</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+              </style>
+          </resources>
+          END_FILE_10
+          mkdir -p "$(dirname 'app/src/main/res/drawable/ic_launcher_foreground.xml')"
+          cat > 'app/src/main/res/drawable/ic_launcher_foreground.xml' <<'END_FILE_11'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#E7EAE7"
+                  android:pathData="M32,32h44v44h-44z" />
+              <path
+                  android:fillColor="#00000000"
+                  android:pathData="M42,55 L51,64 L68,45"
+                  android:strokeColor="#1B5E9E"
+                  android:strokeLineCap="square"
+                  android:strokeLineJoin="miter"
+                  android:strokeWidth="7" />
+          </vector>
+          END_FILE_11
+          mkdir -p "$(dirname 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml')"
+          cat > 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'END_FILE_12'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          END_FILE_12
+          mkdir -p "$(dirname 'app/src/main/assets/index.html')"
+          cat > 'app/src/main/assets/index.html' <<'END_FILE_13'
+          <!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <title>Pour checklist</title>
+          <style>
+            /* Layout: one ruled column like a site paperwork form. Sticky tabs switch Before / After. Cool concrete greys, surveyor blue for ticks, hi-vis orange only for safety. Fonts are system fonts so the app works with no signal. */
+            :root {
+              --bg: #E7EAE7;
+              --surface: #F5F7F4;
+              --field: #FFFFFF;
+              --ink: #1B2225;
+              --muted: #586267;
+              --line: #C3CAC6;
+              --accent: #1B5E9E;
+              --warn: #A9480F;
+              --display: 'Roboto Condensed', 'sans-serif-condensed', 'Arial Narrow', sans-serif;
+              --sans: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif;
+              --mono: 'Roboto Mono', ui-monospace, Menlo, monospace;
+              color-scheme: light;
+            }
+            @media (prefers-color-scheme: dark) {
+              :root {
+                --bg: #121719; --surface: #192024; --field: #0F1416; --ink: #E3E8E6; --muted: #97A3A7;
+                --line: #2E3A3D; --accent: #6BAAE6; --warn: #F2A468; color-scheme: dark;
+              }
+            }
+
+            * { box-sizing: border-box; }
+            html { -webkit-text-size-adjust: 100%; }
+            body {
+              margin: 0;
+              background: var(--bg);
+              color: var(--ink);
+              font: 16px/1.45 var(--sans);
+              padding: 0 16px 48px;
+            }
+            .wrap { max-width: 760px; margin: 0 auto; }
+
+            .top { padding-block: 20px 16px; }
+            h1 {
+              margin: 0; font: 700 clamp(38px, 11vw, 54px)/0.95 var(--display);
+              text-transform: uppercase; letter-spacing: 0.02em; text-wrap: balance;
+            }
+            .lede { margin: 10px 0 0; color: var(--muted); max-width: 52ch; }
+            .fields { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; margin-top: 20px; }
+            .field { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+            .field label { font: 400 12px/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+            .field input {
+              width: 100%; min-width: 0; height: 46px; padding: 0 10px; font: 16px var(--sans); color: var(--ink);
+              background: var(--field); border: 1px solid var(--line); border-radius: 2px;
+            }
+            .state { margin: 12px 0 0; font: 400 13px/1.4 var(--mono); color: var(--muted); }
+            @media (max-width: 560px) { .fields { grid-template-columns: 1fr 1fr; } .field:first-child { grid-column: 1 / -1; } }
+
+            .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); }
+            .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+            .tab {
+              display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+              min-height: 52px; padding: 10px 2px 8px; background: none; border: 0; border-bottom: 3px solid transparent;
+              color: var(--muted); font: 700 20px/1 var(--display); text-transform: uppercase; letter-spacing: 0.05em; cursor: pointer; text-align: left;
+            }
+            .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+            .tc { font: 400 13px/1 var(--mono); letter-spacing: 0; }
+            .prog { height: 4px; background: var(--line); }
+            .fill { height: 100%; width: 0; background: var(--accent); transition: width 0.25s ease; }
+
+            .panel { display: flex; flex-direction: column; gap: 32px; padding-block: 24px 8px; }
+            .sechead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
+            h2 { margin: 0; font: 700 24px/1 var(--display); text-transform: uppercase; letter-spacing: 0.07em; }
+            h2.safety { color: var(--warn); }
+            .seccount { font: 400 13px/1 var(--mono); color: var(--muted); }
+            .list { list-style: none; margin: 0; padding: 0; }
+            .list li { border-top: 1px solid var(--line); }
+            .list li:first-child { border-top: 0; }
+            .row {
+              display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px; padding: 14px 0; cursor: pointer;
+              -webkit-tap-highlight-color: transparent;
+            }
+            .row input { width: 28px; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+            .t { overflow-wrap: anywhere; }
+            .h { margin-top: 2px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+            .s { margin-top: 4px; font: 400 12px/1.3 var(--mono); color: var(--muted); }
+            .s:empty { display: none; }
+            .row.done .t { color: var(--muted); }
+
+            .reset { margin-top: 40px; padding-top: 18px; border-top: 2px solid var(--ink); }
+            .reset p { margin: 0 0 12px; color: var(--muted); max-width: 56ch; }
+            .btn {
+              min-height: 46px; padding: 0 18px; font: 600 15px var(--sans); color: var(--ink);
+              background: var(--field); border: 1px solid var(--ink); border-radius: 2px; cursor: pointer;
+            }
+            .btn.danger { background: var(--warn); border-color: var(--warn); color: var(--bg); }
+            .confirm { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+            .confirm span { flex: 1 1 100%; }
+            [hidden] { display: none !important; }
+
+            .toast {
+              position: fixed; left: 50%; transform: translateX(-50%);
+              bottom: 16px; max-width: calc(100% - 32px);
+              padding: 12px 16px; background: var(--ink); color: var(--bg); font-size: 14px; border-radius: 2px; z-index: 20;
+            }
+            :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+            @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+          </style>
+          </head>
+          <body>
+          <div class="wrap">
+            <header class="top">
+              <h1>Pour checklist</h1>
+              <p class="lede">Concrete casting, before and after the pour. Ticks are saved on this phone and work with no signal.</p>
+              <div class="fields">
+                <div class="field"><label for="f-ref">Pour reference</label><input id="f-ref" type="text" placeholder="e.g. Ground floor slab, Block B" autocomplete="off"></div>
+                <div class="field"><label for="f-date">Pour date</label><input id="f-date" type="date"></div>
+                <div class="field"><label for="f-lead">Supervisor</label><input id="f-lead" type="text" placeholder="Name" autocomplete="off"></div>
+              </div>
+              <p id="state" class="state">Saved on this phone.</p>
+            </header>
+
+            <div class="bar">
+              <div class="tabs" role="tablist">
+                <button class="tab" role="tab" id="tab-before" data-phase="before" aria-selected="true"><span>Before casting</span><span class="tc" id="cnt-before">0/0</span></button>
+                <button class="tab" role="tab" id="tab-after" data-phase="after" aria-selected="false"><span>After casting</span><span class="tc" id="cnt-after">0/0</span></button>
+              </div>
+              <div class="prog"><div class="fill" id="fill"></div></div>
+            </div>
+
+            <main id="panels"></main>
+
+            <section class="reset" id="reset">
+              <p>Finished this pour? Clear every tick and the pour details so the list is fresh for the next one.</p>
+              <button class="btn" id="reset-go" type="button">Start a new pour</button>
+              <div class="confirm" id="reset-confirm" hidden>
+                <span>This clears all ticks and pour details on this phone. It cannot be undone.</span>
+                <button class="btn danger" id="reset-yes" type="button">Clear everything</button>
+                <button class="btn" id="reset-no" type="button">Keep it</button>
+              </div>
+            </section>
+          </div>
+          <div id="toast" class="toast" role="status" hidden></div>
+
+          <script>
+          (function () {
+            var DATA = [
+              { id: 'before', sections: [
+                { title: 'Safety', safety: true, items: [
+                  { id: 'b-ppe', t: 'Everyone has gloves, rubber boots, eye protection and a dust mask on', h: 'Wet cement burns skin. Wash splashes off straight away.' },
+                  { id: 'b-wash', t: 'Clean water ready for washing skin and eyes' },
+                  { id: 'b-aid', t: 'First-aid kit on site and the nearest clinic number written down' },
+                  { id: 'b-lift', t: 'Heavy bags and full barrels have a planned route and two-person lifts' },
+                  { id: 'b-brace', t: 'Formwork braced, and a second person has checked it will not move under load' },
+                  { id: 'b-elec', t: 'Mixer and vibrator cables kept off wet ground, power protected by an RCD or GFCI' },
+                  { id: 'b-sds', t: 'Safety data sheets for the waterproofing chemical and bonding agent are on site and read' },
+                  { id: 'b-area', t: 'Work area fenced off and the access route for wheelbarrows is clear' },
+                  { id: 'b-weather', t: 'Weather checked: no heavy rain forecast and temperature within the mix limits' }
+                ]},
+                { title: 'Materials', items: [
+                  { id: 'b-cement', t: 'Cement: enough bags for the pour plus a margin, dry, off the ground, no lumps', h: 'Check the manufacture date printed on the bag.' },
+                  { id: 'b-sand', t: 'Sand: clean, enough volume, covered so it stays at an even moisture' },
+                  { id: 'b-agg', t: 'Aggregate: correct size, free of clay and dust, enough volume' },
+                  { id: 'b-water', t: 'Water: clean source, barrels filled before mixing starts' },
+                  { id: 'b-wp', t: 'Waterproofing chemical: correct product, sealed, dose measured out per the label' },
+                  { id: 'b-bond', t: 'Bonding agent: correct product, mixed and ready if there is an old concrete joint' },
+                  { id: 'b-barrels', t: 'Barrels: clean, water and chemical barrels labelled apart, measuring marks visible' },
+                  { id: 'b-tools', t: 'Mixer, vibrator, wheelbarrows, shovels, trowels and screed board checked and working' }
+                ]},
+                { title: 'Formwork and preparation', items: [
+                  { id: 'b-box', t: 'Formwork box: inside dimensions match the drawing' },
+                  { id: 'b-clean', t: 'Formwork clean inside, with no debris, tie wire or standing water' },
+                  { id: 'b-oil', t: 'Release oil applied and joints sealed so slurry cannot leak out' },
+                  { id: 'b-rebar', t: 'Reinforcement placed and tied, with cover blocks giving the specified cover' },
+                  { id: 'b-level', t: 'Level and line marked on the formwork for the finished surface' },
+                  { id: 'b-joint', t: 'Old concrete surface roughened, cleaned and dampened where new concrete meets it' }
+                ]},
+                { title: 'Quality checks', items: [
+                  { id: 'b-mix', t: 'Mix proportions and batching method confirmed against the mix design' },
+                  { id: 'b-slump', t: 'Slump test done on the first batch and within the allowed range' },
+                  { id: 'b-molds', t: 'Cube or cylinder molds ready, oiled and labelled for test samples' },
+                  { id: 'b-roles', t: 'Roles agreed: mixing, carrying, placing, finishing, and one person keeping the log' }
+                ]},
+                { title: 'Paperwork', items: [
+                  { id: 'b-drawing', t: 'Current approved drawing revision is on site' },
+                  { id: 'b-permit', t: 'Permit or sign-off to pour received, if one is required' },
+                  { id: 'b-delivery', t: 'Delivery notes and test certificates for cement and steel filed' },
+                  { id: 'b-record', t: 'Pour record opened with reference, date, mix and supervisor name' },
+                  { id: 'b-photo', t: 'Photos taken of the formwork and reinforcement before pouring' }
+                ]}
+              ]},
+              { id: 'after', sections: [
+                { title: 'Safety and clean-up', safety: true, items: [
+                  { id: 'a-wash', t: 'Everyone has washed skin and clothes that touched wet concrete' },
+                  { id: 'a-fence', t: 'Fresh concrete fenced off and marked: no walking or loading on it' },
+                  { id: 'a-chem', t: 'Chemical containers sealed, stored upright, away from children and drinking water' },
+                  { id: 'a-tools', t: 'Mixer, vibrator and tools washed before the concrete hardens on them' },
+                  { id: 'a-waste', t: 'Wash water and leftover concrete disposed of in the agreed place, not down drains' }
+                ]},
+                { title: 'Materials', items: [
+                  { id: 'a-cement', t: 'Leftover cement stored dry, off the ground and covered' },
+                  { id: 'a-stock', t: 'Sand and aggregate covered, and leftover quantities noted' },
+                  { id: 'a-barrels', t: 'Barrels rinsed, then emptied or covered, chemical barrels still labelled' },
+                  { id: 'a-usage', t: 'Materials used counted against the plan: cement bags, sand, aggregate, waterproofing and bonding agent' },
+                  { id: 'a-box', t: 'Formwork box cleaned and oiled for reuse once stripped' }
+                ]},
+                { title: 'Quality and curing', items: [
+                  { id: 'a-surface', t: 'Surface levelled and finished, checked with a straightedge before it sets' },
+                  { id: 'a-edges', t: 'Edges and joints finished, with no honeycombing or voids visible' },
+                  { id: 'a-cubes', t: 'Test cubes or cylinders cast, labelled and kept out of the sun for the first day' },
+                  { id: 'a-cure', t: 'Curing started: surface covered or kept damp', h: 'Keep it moist for at least 7 days with ordinary cement, or longer if the spec says so.' },
+                  { id: 'a-curelog', t: 'Curing checked and logged every day' },
+                  { id: 'a-strip', t: 'Formwork stripped only after the agreed time, with the date recorded' },
+                  { id: 'a-defects', t: 'Cracks, defects and repairs photographed and listed' }
+                ]},
+                { title: 'Paperwork', items: [
+                  { id: 'a-record', t: 'Pour record completed: actual quantities, start and finish times, weather, who attended' },
+                  { id: 'a-slump', t: 'Slump result and sample IDs written in the record' },
+                  { id: 'a-dates', t: '7-day and 28-day test dates scheduled' },
+                  { id: 'a-photos', t: 'Photos taken of the finished surface' },
+                  { id: 'a-sign', t: 'Supervisor signed the record and it is filed with the delivery notes' },
+                  { id: 'a-lessons', t: 'Problems and lessons for the next pour written down' }
+                ]}
+              ]}
+            ];
+
+            function $(s) { return document.querySelector(s); }
+            function el(tag, cls, text) {
+              var e = document.createElement(tag);
+              if (cls) e.className = cls;
+              if (text != null) e.textContent = text;
+              return e;
+            }
+
+            var KEY = 'pour-checklist-v1';
+            var warned = false, toastTimer = null;
+
+            function load() {
+              try {
+                var raw = localStorage.getItem(KEY);
+                if (raw) {
+                  var o = JSON.parse(raw) || {};
+                  return { ticks: o.ticks || {}, meta: o.meta || {}, tab: o.tab || 'before' };
+                }
+              } catch (e) {}
+              return { ticks: {}, meta: {}, tab: 'before' };
+            }
+            var state = load();
+
+            function toast(msg) {
+              var t = $('#toast');
+              t.textContent = msg;
+              t.hidden = false;
+              clearTimeout(toastTimer);
+              toastTimer = setTimeout(function () { t.hidden = true; }, 5000);
+            }
+            function save() {
+              try {
+                localStorage.setItem(KEY, JSON.stringify(state));
+              } catch (e) {
+                if (!warned) {
+                  warned = true;
+                  $('#state').textContent = 'Could not save on this phone. Ticks will be lost when you close the app.';
+                  toast('Could not save on this phone.');
+                }
+              }
+            }
+            function when(iso) {
+              var d = new Date(iso);
+              if (isNaN(d.getTime())) return '';
+              return d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+            }
+
+            var rows = new Map();
+            var secs = [];
+            var panels = $('#panels');
+
+            DATA.forEach(function (ph) {
+              var panel = el('div', 'panel');
+              panel.id = 'panel-' + ph.id;
+              panel.setAttribute('role', 'tabpanel');
+              panel.setAttribute('aria-labelledby', 'tab-' + ph.id);
+              ph.sections.forEach(function (sec) {
+                var s = el('section');
+                var head = el('div', 'sechead');
+                var count = el('span', 'seccount');
+                head.append(el('h2', sec.safety ? 'safety' : '', sec.title), count);
+                var ul = el('ul', 'list');
+                var secObj = { phase: ph.id, count: count, ids: [] };
+                secs.push(secObj);
+                sec.items.forEach(function (it) {
+                  var li = el('li');
+                  var lab = el('label', 'row');
+                  var inp = document.createElement('input');
+                  inp.type = 'checkbox';
+                  inp.id = 'c-' + it.id;
+                  var body = el('div');
+                  body.append(el('div', 't', it.t));
+                  if (it.h) body.append(el('div', 'h', it.h));
+                  var st = el('div', 's');
+                  body.append(st);
+                  lab.append(inp, body);
+                  li.append(lab);
+                  ul.append(li);
+                  secObj.ids.push(it.id);
+                  var r = { id: it.id, input: inp, row: lab, stamp: st };
+                  rows.set(it.id, r);
+                  inp.addEventListener('change', function () {
+                    if (inp.checked) state.ticks[r.id] = new Date().toISOString();
+                    else delete state.ticks[r.id];
+                    save();
+                    render();
+                  });
+                });
+                s.append(head, ul);
+                panel.append(s);
+              });
+              panels.append(panel);
+            });
+
+            function render() {
+              rows.forEach(function (r) {
+                var at = state.ticks[r.id];
+                var on = !!at;
+                r.input.checked = on;
+                r.row.classList.toggle('done', on);
+                r.stamp.textContent = on ? when(at) : '';
+              });
+              var totals = {};
+              secs.forEach(function (s) {
+                var n = 0;
+                s.ids.forEach(function (id) { if (state.ticks[id]) n++; });
+                s.count.textContent = n + '/' + s.ids.length;
+                var t = totals[s.phase] || (totals[s.phase] = { n: 0, m: 0 });
+                t.n += n; t.m += s.ids.length;
+              });
+              DATA.forEach(function (ph) {
+                var t = totals[ph.id] || { n: 0, m: 0 };
+                $('#cnt-' + ph.id).textContent = t.n + '/' + t.m;
+              });
+              var c = totals[state.tab] || { n: 0, m: 0 };
+              $('#fill').style.width = (c.m ? Math.round(100 * c.n / c.m) : 0) + '%';
+            }
+
+            // Tabs
+            function showTab(id) {
+              if (!DATA.some(function (p) { return p.id === id; })) id = 'before';
+              state.tab = id;
+              DATA.forEach(function (p) {
+                $('#panel-' + p.id).hidden = p.id !== id;
+                $('#tab-' + p.id).setAttribute('aria-selected', p.id === id ? 'true' : 'false');
+              });
+              render();
+            }
+            document.querySelectorAll('.tab').forEach(function (b) {
+              b.addEventListener('click', function () {
+                showTab(b.getAttribute('data-phase'));
+                window.scrollTo(0, 0);
+                save();
+              });
+            });
+
+            // Pour details
+            var fields = { ref: $('#f-ref'), date: $('#f-date'), lead: $('#f-lead') };
+            var metaTimer = null;
+            function saveMeta() {
+              clearTimeout(metaTimer);
+              metaTimer = null;
+              Object.keys(fields).forEach(function (k) { state.meta[k] = fields[k].value.trim(); });
+              save();
+            }
+            Object.keys(fields).forEach(function (k) {
+              fields[k].value = state.meta[k] || '';
+              fields[k].addEventListener('input', function () {
+                clearTimeout(metaTimer);
+                metaTimer = setTimeout(saveMeta, 500);
+              });
+              fields[k].addEventListener('change', saveMeta);
+            });
+            document.addEventListener('visibilitychange', function () {
+              if (document.hidden && metaTimer) saveMeta();
+            });
+            window.addEventListener('pagehide', function () { if (metaTimer) saveMeta(); });
+
+            // Start a new pour
+            var resetGo = $('#reset-go'), resetBox = $('#reset-confirm');
+            resetGo.addEventListener('click', function () { resetGo.hidden = true; resetBox.hidden = false; });
+            $('#reset-no').addEventListener('click', function () { resetBox.hidden = true; resetGo.hidden = false; });
+            $('#reset-yes').addEventListener('click', function () {
+              state.ticks = {};
+              state.meta = {};
+              Object.keys(fields).forEach(function (k) { fields[k].value = ''; });
+              save();
+              render();
+              resetBox.hidden = true;
+              resetGo.hidden = false;
+              window.scrollTo(0, 0);
+              toast('Checklist cleared for the next pour.');
+            });
+
+            showTab(state.tab);
+          })();
+          </script>
+          </body>
+          </html>
+          END_FILE_13
+
+      - name: Build debug APK
+        run: gradle assembleDebug
+      - name: Publish APK under Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk pour-checklist.apk
+          gh release create "build-${{ github.run_number }}" pour-checklist.apk --repo "${{ github.repository }}" --title "Pour checklist build ${{ github.run_number }}" --notes "Install pour-checklist.apk on an Android phone."
